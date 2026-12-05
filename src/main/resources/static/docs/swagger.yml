@@ -1,0 +1,275 @@
+openapi: 3.0.3
+info:
+  title: URL Shortener API
+  description: API for registering users, authenticating with JWT, and creating and resolving short links.
+  version: 1.0.0
+servers:
+  - url: /
+tags:
+  - name: Links
+    description: Create and use shortened links
+  - name: Authentication
+    description: Account registration and authentication
+  - name: Protected
+    description: JWT-protected resources
+paths:
+  /api/links:
+    post:
+      tags: [Links]
+      summary: Create a short link
+      description: Creates a short link for the supplied HTTPS URL.
+      operationId: createLink
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateLinkRequest'
+            example:
+              longUrl: https://example.com/articles/openapi
+      responses:
+        '201':
+          description: Short link created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShortLink'
+        '400':
+          description: Request body is invalid
+  /api/links/{shortCode}:
+    get:
+      tags: [Links]
+      summary: Redirect to the original URL
+      description: Increments the link's click count and redirects to its original URL.
+      operationId: redirectFromApiLink
+      parameters:
+        - $ref: '#/components/parameters/ShortCode'
+      responses:
+        '302':
+          description: Redirect to the original URL
+          headers:
+            Location:
+              description: Original URL
+              schema:
+                type: string
+                format: uri
+        '404':
+          description: Short code does not exist or is deleted
+  /{shortCode}:
+    get:
+      tags: [Links]
+      summary: Redirect to the original URL
+      description: Alias for `/api/links/{shortCode}`. Increments the click count and redirects to the original URL.
+      operationId: redirectFromRoot
+      parameters:
+        - $ref: '#/components/parameters/ShortCode'
+      responses:
+        '302':
+          description: Redirect to the original URL
+          headers:
+            Location:
+              description: Original URL
+              schema:
+                type: string
+                format: uri
+        '404':
+          description: Short code does not exist or is deleted
+  /signin:
+    post:
+      tags: [Authentication]
+      summary: Register a user
+      operationId: signIn
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          description: Request validation failed
+        '409':
+          description: Username already exists
+  /users/{username}:
+    get:
+      tags: [Authentication]
+      summary: Get a user by username
+      description: Returns the public user profile without password data.
+      operationId: getUser
+      parameters:
+        - name: username
+          in: path
+          required: true
+          description: Username to look up
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 30
+            pattern: '^[A-Za-z0-9_]+$'
+      responses:
+        '200':
+          description: User found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '404':
+          description: User does not exist
+  /login:
+    post:
+      tags: [Authentication]
+      summary: Log in
+      description: Authenticates the credentials and returns a JWT bearer token.
+      operationId: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+      responses:
+        '200':
+          description: Authentication successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          description: Request validation failed
+        '401':
+          description: Password is incorrect
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '404':
+          description: User does not exist
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+  /api/protected:
+    get:
+      tags: [Protected]
+      summary: Access the protected route
+      description: Returns the authenticated user's username.
+      operationId: protectedRoute
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Protected resource accessed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtectedResponse'
+        '401':
+          description: Authentication is missing or invalid
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    ShortCode:
+      name: shortCode
+      in: path
+      required: true
+      description: The short code to resolve
+      schema:
+        type: string
+        example: aB12xY
+  schemas:
+    CreateLinkRequest:
+      type: object
+      required: [longUrl]
+      properties:
+        longUrl:
+          type: string
+          format: uri
+          description: Original HTTPS URL to shorten
+          example: https://example.com/articles/openapi
+    ShortLink:
+      type: object
+      required: [id, originalUrl, shortCode, shortUrl, clickCount, updatedAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 42
+        originalUrl:
+          type: string
+          format: uri
+        shortCode:
+          type: string
+          example: aB12xY
+        shortUrl:
+          type: string
+          format: uri
+          example: http://localhost:8081/aB12xY
+        clickCount:
+          type: integer
+          format: int64
+          example: 0
+        deletedAt:
+          type: string
+          format: time
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+    Credentials:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 30
+          pattern: '^[A-Za-z0-9_]+$'
+          example: user_name
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 72
+          description: Must not exceed 72 UTF-8 bytes.
+    User:
+      type: object
+      required: [id, username]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 7
+        username:
+          type: string
+          example: user_name
+    LoginResponse:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+          example: Login successful
+        token:
+          type: string
+          description: Present only after successful login.
+          example: eyJhbGciOiJIUzI1NiJ9...
+    ProtectedResponse:
+      type: object
+      required: [message, username]
+      properties:
+        message:
+          type: string
+          example: Protected route accessed
+        username:
+          type: string
+          example: user_name
