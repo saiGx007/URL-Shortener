@@ -2,6 +2,7 @@ package com.sai.ganesh.controller;
 
 import com.sai.ganesh.model.AppUser;
 import com.sai.ganesh.repository.AppUserRepository;
+import com.sai.ganesh.security.JwtService;
 import com.sai.ganesh.service.LoginResult;
 import com.sai.ganesh.service.UserService;
 import com.sai.ganesh.service.UsernameAlreadyExistsException;
@@ -25,6 +26,8 @@ import static org.mockito.Mockito.when;
 
 class SignInControllerTest {
 
+    private static final String TEST_JWT_SECRET = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+
     private final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
 
     @Test
@@ -35,7 +38,7 @@ class SignInControllerTest {
         when(repository.save(any(AppUser.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
         UserService userService = new UserService(repository, passwordEncoder);
-        SignInController controller = new SignInController(userService);
+        SignInController controller = new SignInController(userService, jwtService());
 
         var response = controller.signIn(new SignInRequest("test_user", "SecurePass123"));
 
@@ -73,7 +76,7 @@ class SignInControllerTest {
         when(repository.findByUsername("test_user"))
                 .thenReturn(Optional.of(new AppUser("test_user", "encoded-secret")));
         SignInController controller = new SignInController(
-                new UserService(repository, new BCryptPasswordEncoder()));
+                new UserService(repository, new BCryptPasswordEncoder()), jwtService());
 
         var response = controller.getUser("test_user");
 
@@ -86,7 +89,7 @@ class SignInControllerTest {
         AppUserRepository repository = mock(AppUserRepository.class);
         when(repository.findByUsername("missing_user")).thenReturn(Optional.empty());
         SignInController controller = new SignInController(
-                new UserService(repository, new BCryptPasswordEncoder()));
+                new UserService(repository, new BCryptPasswordEncoder()), jwtService());
 
         assertEquals(HttpStatus.NOT_FOUND, controller.getUser("missing_user").getStatusCode());
     }
@@ -97,12 +100,15 @@ class SignInControllerTest {
         BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
         when(repository.findByUsername("test_user"))
                 .thenReturn(Optional.of(new AppUser("test_user", passwordEncoder.encode("SecurePass123"))));
-        SignInController controller = new SignInController(new UserService(repository, passwordEncoder));
+        JwtService jwtService = jwtService();
+        SignInController controller = new SignInController(
+                new UserService(repository, passwordEncoder), jwtService);
 
         var response = controller.login(new SignInRequest("test_user", "SecurePass123"));
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertEquals("Login successful", response.getBody().message());
+        assertEquals("test_user", jwtService.parseToken(response.getBody().token()).getSubject());
     }
 
     @Test
@@ -110,7 +116,7 @@ class SignInControllerTest {
         AppUserRepository repository = mock(AppUserRepository.class);
         when(repository.findByUsername("missing_user")).thenReturn(Optional.empty());
         SignInController controller = new SignInController(
-                new UserService(repository, new BCryptPasswordEncoder()));
+                new UserService(repository, new BCryptPasswordEncoder()), jwtService());
 
         var response = controller.login(new SignInRequest("missing_user", "SecurePass123"));
 
@@ -124,11 +130,16 @@ class SignInControllerTest {
         BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
         when(repository.findByUsername("test_user"))
                 .thenReturn(Optional.of(new AppUser("test_user", passwordEncoder.encode("SecurePass123"))));
-        SignInController controller = new SignInController(new UserService(repository, passwordEncoder));
+        SignInController controller = new SignInController(
+                new UserService(repository, passwordEncoder), jwtService());
 
         var response = controller.login(new SignInRequest("test_user", "WrongPass123"));
 
         assertEquals(HttpStatus.UNAUTHORIZED, response.getStatusCode());
         assertEquals("Invalid username or password", response.getBody().message());
+    }
+
+    private JwtService jwtService() {
+        return new JwtService(TEST_JWT_SECRET);
     }
 }
